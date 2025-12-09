@@ -1,0 +1,75 @@
+export REGION_ID=eu-north1
+export PROJECT_ID=project-e00p53arpr00g9ed8nhfz9
+export CLUSTER_ID=mk8scluster-e00ae63fa2vennxsfy
+export MOUNT_TAG=filesystem-dask-0
+export NB_REGISTRY_ID=registry-e00jxtd3as2frc76gt
+
+nebius config set parent-id $PROJECT_ID
+nebius mk8s cluster get-credentials --id $CLUSTER_ID --external --force
+
+kubectl get nodes
+kubectl get pods
+
+🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎
+
+nebius registry configure-helper
+
+export NB_REGISTRY_PATH=$(echo $NB_REGISTRY_ID | cut -d- -f2)
+
+docker buildx build \
+  --platform=linux/amd64 \
+  -f docker/Dockerfile \
+  -t mda-dask \
+  .
+
+docker tag mda-dask \
+  cr.$REGION_ID.nebius.cloud/$NB_REGISTRY_PATH/mda-dask:latest
+
+docker push cr.$REGION_ID.nebius.cloud/$NB_REGISTRY_PATH/mda-dask:latest
+
+🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎
+
+helm pull oci://cr.eu-north1.nebius.cloud/mk8s/helm/csi-mounted-fs-path --version 0.1.3
+
+helm upgrade csi-mounted-fs-path ./csi-mounted-fs-path-0.1.3.tgz --install \
+  --set dataDir=/mnt/$MOUNT_TAG/csi-mounted-fs-path-data/
+
+rm csi-mounted-fs-path-0.1.3.tgz
+
+kubectl apply -f yamls/csi-pvc-and-pod.yaml
+
+kubectl get pods
+
+# wait for running
+
+kubectl cp ./data/. my-csi-app:/data
+
+🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎
+
+helm repo add dask https://helm.dask.org
+helm repo update
+helm install dask-operator dask/dask-kubernetes-operator
+
+🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎 🦎🦎🦎🦎🦎
+
+echo cr.$REGION_ID.nebius.cloud/$NB_REGISTRY_PATH/mda-dask:latest
+
+kubectl apply -f yamls/mda-notebook-rbac.yaml
+kubectl apply -f yamls/mda-notebook.yaml
+
+kubectl port-forward pod/mda-notebook 8889:8889 -n default
+
+kubectl get pods
+kubectl port-forward -n default \
+  pod/dask-cluster-2-scheduler-7d7f6db5c5-rqd76  \
+  8787:8787
+
+# http://localhost:8787
+
+# lsof -i :8889
+# kill -9 12345
+
+http://localhost:8889/lab/
+
+kubectl get daskclusters
+# kubectl delete daskcluster dask-cluster-0 dask-cluster-1
